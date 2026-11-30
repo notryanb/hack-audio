@@ -10,6 +10,11 @@ use nih_plug_egui::{
 use std::sync::{Arc, Mutex};
 use triple_buffer::TripleBuffer;
 
+
+mod plugins;
+use plugins::chorus::{Chorus, ChorusParams};
+
+
 #[derive(Clone, Enum, PartialEq)]
 pub enum Fx {
     #[id = "panning"]
@@ -143,32 +148,6 @@ impl PanningMode {
     }
 }
 
-pub struct Chorus {
-    buffer_idx: usize,
-    buffer: Vec<f32>,
-    lfos: Vec<f32>,
-    last_voice_count: usize,
-}
-
-impl Chorus {
-    pub fn initialize_lfos(&mut self, voice_count: usize) {
-       for voice in 0..voice_count {
-            self.lfos[voice as usize] = (voice + 1) as f32 / voice_count as f32 * std::f32::consts::PI;
-        }
-    }
-}
-
-impl Default for Chorus {
-    fn default() -> Self {
-        Self {
-            buffer_idx: 0,
-            lfos: vec![0.0; 16],
-            buffer: vec![0.0; 192_000],
-            last_voice_count: 0,
-        }
-    }
-}
-
 pub struct DelayBuffer {
     pub current_index: usize,
     // Must heap allocate. Creating arrays allocates on the stack and this blows up on windows when the buffers are large.
@@ -260,23 +239,8 @@ pub struct PluginParams {
     #[id = "delay-dry-out"]
     pub delay_dry_out: IntParam,
 
-    #[id = "chorus-time"]
-    pub chorus_time: FloatParam,
-
-    #[id = "chorus-voice-count"]
-    pub chorus_voice_count: IntParam,
-
-    #[id = "chorus-rate"]
-    pub chorus_rate: FloatParam,
-
-    #[id = "chorus-depth"]
-    pub chorus_depth: FloatParam,
-
-    #[id = "chorus-out-mix-wet"]
-    pub chorus_out_mix_wet: FloatParam,
-
-    #[id = "chorus-out-mix-dry"]
-    pub chorus_out_mix_dry: FloatParam,
+    #[nested(group = "Chorus")]
+    pub chorus: ChorusParams,
 }
 
 
@@ -394,64 +358,7 @@ impl Default for PluginParams {
             )
             .with_unit(" dB"),
 
-            chorus_time: FloatParam::new(
-                "Chorus Time",
-                15.0,
-                FloatRange::Linear {
-                    min: 1.0,
-                    max: 250.0,
-                },
-                
-            )
-            .with_smoother(SmoothingStyle::Linear(50.0))
-            .with_unit(" ms"),
-
-            chorus_voice_count: IntParam::new(
-                "Chorus Voice Count",
-                1,
-                IntRange::Linear {
-                    min: 1,
-                    max: 8,
-                },
-            ),
-
-            chorus_rate: FloatParam::new(
-                "Chorus Rate",
-                0.5,
-                FloatRange::Skewed{
-                    min: 0.1,
-                    max: 16.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-                
-            ).with_unit(" Hz"),
-
-            chorus_depth: FloatParam::new(
-                "Chorus Depth",
-                0.7,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 1.0,
-                },
-            ).with_smoother(SmoothingStyle::Linear(50.0)),
-
-            chorus_out_mix_wet: FloatParam::new(
-                "Chorus Out Mix Wet",
-                -6.0,
-                FloatRange::Linear {
-                    min: -100.0,
-                    max: 12.0,
-                },
-            ).with_unit(" dB"),
-
-            chorus_out_mix_dry: FloatParam::new(
-                "Chorus Out Mix Dry",
-                -6.0,
-                FloatRange::Linear {
-                    min: -100.0,
-                    max: 12.0,
-                },
-            ).with_unit(" dB"),
+            chorus: ChorusParams::default(),
         }
     }
 }
@@ -689,37 +596,37 @@ impl Plugin for HackAudio {
 
                                 ui.label("Chorus Time");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_time,
+                                    &params.chorus.time,
                                     setter,
                                 ));
                                 
                                 ui.label("Chorus Voice Count");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_voice_count,
+                                    &params.chorus.voice_count,
                                     setter,
                                 ));
 
                                 ui.label("Chorus Rate");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_rate,
+                                    &params.chorus.rate,
                                     setter,
                                 ));
 
                                 ui.label("Chorus Depth");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_depth,
+                                    &params.chorus.depth,
                                     setter,
                                 ));
 
                                 ui.label("Out Wet Mix (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_out_mix_wet,
+                                    &params.chorus.out_mix_wet,
                                     setter,
                                 ));
 
                                 ui.label("Out Dry Mix (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.chorus_out_mix_dry,
+                                    &params.chorus.out_mix_dry,
                                     setter,
                                 ));
                             }
@@ -932,7 +839,7 @@ impl Plugin for HackAudio {
     ) -> bool {
         self.host_sample_rate = buffer_config.sample_rate;
 
-        let voice_count = self.params.chorus_voice_count.value() as usize;
+        let voice_count = self.params.chorus.voice_count.value() as usize;
         self.chorus.initialize_lfos(voice_count);
 
         true
@@ -1025,7 +932,7 @@ pub fn chorus_plugin_process(
     params: &Arc<PluginParams>,
     chorus: &mut Chorus,
 ) -> ProcessStatus {
-    let voice_count = params.chorus_voice_count.value() as usize;
+    let voice_count = params.chorus.voice_count.value() as usize;
 
     // Voice Count should never be negative, so I think it is safe to cast to usize
     if chorus.last_voice_count != voice_count {
@@ -1033,10 +940,10 @@ pub fn chorus_plugin_process(
         chorus.last_voice_count = voice_count;
     }
 
-    let rate_hz = params.chorus_rate.value();
+    let rate_hz = params.chorus.rate.value();
     let rate_radians = rate_hz * 2.0 * std::f32::consts::PI / sample_rate;
-    let dry_out = db_to_gain(params.chorus_out_mix_dry.value() as f32);
-    let wet_out = db_to_gain(params.chorus_out_mix_wet.value() as f32);
+    let dry_out = db_to_gain(params.chorus.out_mix_dry.value() as f32);
+    let wet_out = db_to_gain(params.chorus.out_mix_wet.value() as f32);
     let wet_mix = wet_out / voice_count as f32;
 
     let buffer_capacity = chorus.buffer.len();
@@ -1045,8 +952,8 @@ pub fn chorus_plugin_process(
 
 
     for sample_idx in 0..num_samples {
-        let depth = params.chorus_depth.smoothed.next();
-        let chorus_time_ms = params.chorus_time.smoothed.next();
+        let depth = params.chorus.depth.smoothed.next();
+        let chorus_time_ms = params.chorus.time.smoothed.next();
         let sample_length = chorus_time_ms * sample_rate * 0.001; // (ms * samples/sec * 0.001)
         let spread = sample_length / voice_count as f32 * depth;
 
@@ -1085,7 +992,6 @@ pub fn chorus_plugin_process(
         }
         
         chorus.buffer_idx = (write_idx + 1) % buffer_capacity;
-
         // Mono output
         output[0][sample_idx] = out;
         output[1][sample_idx] = out;
