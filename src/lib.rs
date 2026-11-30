@@ -13,6 +13,8 @@ use triple_buffer::TripleBuffer;
 
 mod plugins;
 use plugins::chorus::{Chorus, ChorusParams};
+use plugins::delay::{DelayBuffer, DelayParams};
+use plugins::distortion::{DistortionMode, DistortionParams};
 
 
 #[derive(Clone, Enum, PartialEq)]
@@ -68,55 +70,6 @@ impl Fx {
 #[derive(Clone)]
 pub struct UiState {}
 
-#[derive(Clone, Enum, PartialEq)]
-pub enum DistortionMode {
-    #[id = "cubic"]
-    Cubic,
-
-    #[id = "arctangent"]
-    ArcTangent,
-
-    #[id = "inf-clip"]
-    InfiniteClipping,
-
-    #[id = "exp-soft-clip"]
-    ExponentialSoftClipping,
-
-    #[id = "piece-wise-ovdrv"]
-    PieceWiseOverDrive,
-
-    #[id = "diode"]
-    Diode,
-
-    #[id = "bit-crush"]
-    BitCrush,
-}
-
-impl DistortionMode {
-    pub fn to_f32(gm: DistortionMode) -> f32 {
-        match gm {
-            DistortionMode::Cubic => 0.0,
-            DistortionMode::ArcTangent => 1.0,
-            DistortionMode::InfiniteClipping => 2.0,
-            DistortionMode::ExponentialSoftClipping => 3.0,
-            DistortionMode::PieceWiseOverDrive => 4.0,
-            DistortionMode::Diode => 5.0,
-            DistortionMode::BitCrush => 6.0,
-        }
-    }
-
-    pub fn from_f32(i: f32) -> Self {
-        match i {
-            6.0 => DistortionMode::BitCrush,
-            5.0 => DistortionMode::Diode,
-            4.0 => DistortionMode::PieceWiseOverDrive,
-            3.0 => DistortionMode::ExponentialSoftClipping,
-            2.0 => DistortionMode::InfiniteClipping,
-            1.0 => DistortionMode::ArcTangent,
-            _ => DistortionMode::Cubic,
-        }
-    }
-}
 
 #[derive(Clone, Enum, PartialEq)]
 pub enum PanningMode {
@@ -148,22 +101,6 @@ impl PanningMode {
     }
 }
 
-pub struct DelayBuffer {
-    pub current_index: usize,
-    // Must heap allocate. Creating arrays allocates on the stack and this blows up on windows when the buffers are large.
-    pub left_buffer: Vec<f32>,
-    pub right_buffer: Vec<f32>,
-}
-
-impl Default for DelayBuffer {
-    fn default() -> Self {
-        Self {
-            current_index: 0,
-            left_buffer: vec![0.0; 192_000],
-            right_buffer: vec![0.0; 192_000],
-        }
-    }
-}
 
 pub struct OutputBuffer {
     pub left: [f32; 4096],
@@ -209,35 +146,11 @@ pub struct PluginParams {
     #[id = "mid-side-encoding-stereo-width"]
     pub mid_side_enc_stereo_width: FloatParam,
 
-    #[id = "distortion_mode"]
-    pub distortion_mode: EnumParam<DistortionMode>,
+    #[nested(group = "Distortion")]
+    pub distortion: DistortionParams,
 
-    #[id = "distortion_amount"]
-    pub distortion_amount: FloatParam,
-
-    #[id = "bit-crush-bits"]
-    pub bit_crush_bits: IntParam,
-
-    #[id = "distortion-mix"]
-    pub distortion_mix: FloatParam,
-
-    // TODO: Make all of the delay params FloatParam
-    // Then skew the Range so the top half has more play
-    // Also need to step by 1.0
-    #[id = "delay-feedback"]
-    pub delay_feedback: IntParam,
-
-    #[id = "delay-time"]
-    pub delay_time: IntParam,
-
-    #[id = "delay-mix-in"]
-    pub delay_mix_in: IntParam,
-
-    #[id = "delay-wet-out"]
-    pub delay_wet_out: IntParam,
-
-    #[id = "delay-dry-out"]
-    pub delay_dry_out: IntParam,
+    #[nested(group = "Delay")]
+    pub delay: DelayParams,
 
     #[nested(group = "Chorus")]
     pub chorus: ChorusParams,
@@ -266,7 +179,6 @@ impl Default for PluginParams {
 
             selected_fx: EnumParam::new("Selected Fx", Fx::Panning),
             panning_mode: EnumParam::new("Panning Mode", PanningMode::Linear),
-            distortion_mode: EnumParam::new("Distortion Mode", DistortionMode::Cubic),
             pan: FloatParam::new(
                 "Pan",
                 0.0,
@@ -285,80 +197,9 @@ impl Default for PluginParams {
             )
             .with_value_to_string(formatters::v2s_f32_rounded(2)),
 
-            distortion_amount: FloatParam::new(
-                "Distortion Amount",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 1.0 },
-            )
-            .with_value_to_string(formatters::v2s_f32_rounded(2)),
-
-            distortion_mix: FloatParam::new(
-                "Distortion Mix",
-                0.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_value_to_string(formatters::v2s_f32_rounded(2)),
-
-            bit_crush_bits: IntParam::new(
-                "BitCrush Bits",
-                16,
-                IntRange::Linear { min: 1, max: 16 },
-            ),
-
-            delay_feedback: IntParam::new(
-                "Delay Feedback",
-                -5,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
-
-            delay_time: IntParam::new(
-                "Delay Time",
-                300,
-                IntRange::Linear {
-                    min: 50,
-                    max: 1000,
-                },
-            )
-            .with_unit(" ms"),
-            
-            delay_mix_in: IntParam::new(
-                "Delay Mix In",
-                0,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
-
-            delay_wet_out: IntParam::new(
-                "Delay Wet Out",
-                -6,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
-
-            delay_dry_out: IntParam::new(
-                "Delay Dry Out",
-                0,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
-
             chorus: ChorusParams::default(),
+            delay: DelayParams::default(),
+            distortion: DistortionParams::default(),
         }
     }
 }
@@ -407,7 +248,7 @@ impl Plugin for HackAudio {
                     .show(egui_ctx, egui_state.as_ref(), |_ui| {
                         let selected_fx = &params.selected_fx.value();
                         let panning_mode = &params.panning_mode.value();
-                        let distortion_mode = &params.distortion_mode.value();
+                        let distortion_mode = &params.distortion.mode.value();
 
                         egui::TopBottomPanel::top("menu").show(egui_ctx, |ui| {
                             ui.horizontal(|ui| {
@@ -563,31 +404,31 @@ impl Plugin for HackAudio {
 
                                 ui.label("Delay Time (ms)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay_time,
+                                    &params.delay.time,
                                     setter,
                                 ));
 
                                 ui.label("Feedback (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay_feedback,
+                                    &params.delay.feedback,
                                     setter,
                                 ));
 
                                 ui.label("Mix In (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay_mix_in,
+                                    &params.delay.mix_in,
                                     setter,
                                 ));
 
                                 ui.label("Out Wet Mix (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay_wet_out,
+                                    &params.delay.wet_out,
                                     setter,
                                 ));
 
                                 ui.label("Out Dry Mix (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay_dry_out,
+                                    &params.delay.dry_out,
                                     setter,
                                 ));
                             }
@@ -636,19 +477,19 @@ impl Plugin for HackAudio {
 
                                 ui.label("Distortion Amount");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.distortion_amount,
+                                    &params.distortion.amount,
                                     setter,
                                 ));
 
                                 ui.label("Distortion Mix");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.distortion_mix,
+                                    &params.distortion.mix,
                                     setter,
                                 ));
 
                                 ui.label("Bit Crush Bits");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.bit_crush_bits,
+                                    &params.distortion.bit_crush_bits,
                                     setter,
                                 ));
 
@@ -660,12 +501,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::InfiniteClipping,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -674,12 +515,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::Cubic,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -688,12 +529,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::ArcTangent,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -703,12 +544,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::ExponentialSoftClipping,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -717,12 +558,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::PieceWiseOverDrive,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -731,12 +572,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::Diode,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -745,12 +586,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.distortion_mode);
+                                        setter.begin_set_parameter(&params.distortion.mode);
                                         setter.set_parameter(
-                                            &params.distortion_mode,
+                                            &params.distortion.mode,
                                             DistortionMode::BitCrush,
                                         );
-                                        setter.end_set_parameter(&params.distortion_mode);
+                                        setter.end_set_parameter(&params.distortion.mode);
                                     }
                                 }); // horizontal UI end
                             }
@@ -1006,12 +847,12 @@ pub fn delay_plugin_process(
     params: &Arc<PluginParams>,
     delay: &mut DelayBuffer,
 ) -> ProcessStatus {
-    let feedback = db_to_gain(params.delay_feedback.value() as f32);
-    let mix_in = db_to_gain(params.delay_mix_in.value() as f32);
-    let wet_out = db_to_gain(params.delay_wet_out.value() as f32);
-    let dry_out = db_to_gain(params.delay_dry_out.value() as f32);
+    let feedback = db_to_gain(params.delay.feedback.value() as f32);
+    let mix_in = db_to_gain(params.delay.mix_in.value() as f32);
+    let wet_out = db_to_gain(params.delay.wet_out.value() as f32);
+    let dry_out = db_to_gain(params.delay.dry_out.value() as f32);
 
-    let delay_time_ms = params.delay_time.value();
+    let delay_time_ms = params.delay.time.value();
     let delay_samples = (sample_rate * (delay_time_ms as f32 / 1000.0)) as usize;
     let buffer_len = delay.left_buffer.len();
     let num_samples = buffer.samples();
@@ -1046,10 +887,10 @@ pub fn lerp(start: f32, end: f32, amount: f32) -> f32 {
 pub fn distortion_plugin_process(buffer: &mut Buffer, params: &Arc<PluginParams>) -> ProcessStatus {
     let num_samples = buffer.samples();
     let output = buffer.as_slice();
-    let distortion_mode = params.distortion_mode.value();
-    let distortion_amount = params.distortion_amount.value();
-    let distortion_mix = params.distortion_mix.value();
-    let bit_crush_bits = params.bit_crush_bits.value();
+    let distortion_mode = params.distortion.mode.value();
+    let distortion_amount = params.distortion.amount.value();
+    let distortion_mix = params.distortion.mix.value();
+    let bit_crush_bits = params.distortion.bit_crush_bits.value();
 
     let gain = distortion_mix / 100.0;
 
