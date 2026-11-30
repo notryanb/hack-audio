@@ -15,6 +15,8 @@ mod plugins;
 use plugins::chorus::{Chorus, ChorusParams};
 use plugins::delay::{DelayBuffer, DelayParams};
 use plugins::distortion::{DistortionMode, DistortionParams};
+use plugins::midside::{MidSideParams};
+use plugins::panning::{PanningMode, PanningParams};
 
 
 #[derive(Clone, Enum, PartialEq)]
@@ -70,38 +72,6 @@ impl Fx {
 #[derive(Clone)]
 pub struct UiState {}
 
-
-#[derive(Clone, Enum, PartialEq)]
-pub enum PanningMode {
-    #[id = "linear"]
-    Linear,
-
-    #[id = "square"]
-    Square,
-
-    #[id = "sine"]
-    Sine,
-}
-
-impl PanningMode {
-    pub fn to_f32(gm: PanningMode) -> f32 {
-        match gm {
-            PanningMode::Linear => 0.0,
-            PanningMode::Square => 1.0,
-            PanningMode::Sine => 2.0,
-        }
-    }
-
-    pub fn from_f32(i: f32) -> Self {
-        match i {
-            2.0 => PanningMode::Sine,
-            1.0 => PanningMode::Square,
-            _ => PanningMode::Linear,
-        }
-    }
-}
-
-
 pub struct OutputBuffer {
     pub left: [f32; 4096],
     pub right: [f32; 4096],
@@ -137,18 +107,15 @@ pub struct PluginParams {
     #[id = "selected_fx"]
     pub selected_fx: EnumParam<Fx>,
 
-    #[id = "pan"]
-    pub pan: FloatParam,
+    #[nested(group = "Panning")]
+    pub panning: PanningParams,
 
-    #[id = "panning_mode"]
-    pub panning_mode: EnumParam<PanningMode>,
-
-    #[id = "mid-side-encoding-stereo-width"]
-    pub mid_side_enc_stereo_width: FloatParam,
+    #[nested(group = "MidSide")]
+    pub mid_side: MidSideParams,
 
     #[nested(group = "Distortion")]
     pub distortion: DistortionParams,
-
+    
     #[nested(group = "Delay")]
     pub delay: DelayParams,
 
@@ -176,30 +143,14 @@ impl Default for PluginParams {
     fn default() -> Self {
         Self {
             editor_state: EguiState::from_size(600, 800),
-
             selected_fx: EnumParam::new("Selected Fx", Fx::Panning),
-            panning_mode: EnumParam::new("Panning Mode", PanningMode::Linear),
-            pan: FloatParam::new(
-                "Pan",
-                0.0,
-                FloatRange::Linear {
-                    min: -100.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" %")
-            .with_value_to_string(formatters::v2s_f32_rounded(2)),
 
-            mid_side_enc_stereo_width: FloatParam::new(
-                "Stereo Width",
-                0.0,
-                FloatRange::Linear { min: 0.0, max: 2.0 },
-            )
-            .with_value_to_string(formatters::v2s_f32_rounded(2)),
-
+            /* Plugins */
             chorus: ChorusParams::default(),
             delay: DelayParams::default(),
             distortion: DistortionParams::default(),
+            mid_side: MidSideParams::default(),
+            panning: PanningParams::default(),
         }
     }
 }
@@ -247,7 +198,7 @@ impl Plugin for HackAudio {
                     .min_size(Vec2::new(400.0, 400.0))
                     .show(egui_ctx, egui_state.as_ref(), |_ui| {
                         let selected_fx = &params.selected_fx.value();
-                        let panning_mode = &params.panning_mode.value();
+                        let panning_mode = &params.panning.mode.value();
                         let distortion_mode = &params.distortion.mode.value();
 
                         egui::TopBottomPanel::top("menu").show(egui_ctx, |ui| {
@@ -347,12 +298,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.panning_mode);
+                                        setter.begin_set_parameter(&params.panning.mode);
                                         setter.set_parameter(
-                                            &params.panning_mode,
+                                            &params.panning.mode,
                                             PanningMode::Linear,
                                         );
-                                        setter.end_set_parameter(&params.panning_mode);
+                                        setter.end_set_parameter(&params.panning.mode);
                                     }
 
                                     if ui
@@ -362,12 +313,12 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.panning_mode);
+                                        setter.begin_set_parameter(&params.panning.mode);
                                         setter.set_parameter(
-                                            &params.panning_mode,
+                                            &params.panning.mode,
                                             PanningMode::Square,
                                         );
-                                        setter.end_set_parameter(&params.panning_mode);
+                                        setter.end_set_parameter(&params.panning.mode);
                                     }
                                     if ui
                                         .add(egui::widgets::SelectableLabel::new(
@@ -376,15 +327,15 @@ impl Plugin for HackAudio {
                                         ))
                                         .clicked()
                                     {
-                                        setter.begin_set_parameter(&params.panning_mode);
+                                        setter.begin_set_parameter(&params.panning.mode);
                                         setter
-                                            .set_parameter(&params.panning_mode, PanningMode::Sine);
-                                        setter.end_set_parameter(&params.panning_mode);
+                                            .set_parameter(&params.panning.mode, PanningMode::Sine);
+                                        setter.end_set_parameter(&params.panning.mode);
                                     }
                                 });
 
                                 ui.label("Pan");
-                                ui.add(widgets::ParamSlider::for_param(&params.pan, setter));
+                                ui.add(widgets::ParamSlider::for_param(&params.panning.pan, setter));
                             }
                             Fx::MidSideEncode => {
                                 ui.label("MidSideEncode");
@@ -392,7 +343,7 @@ impl Plugin for HackAudio {
 
                                 ui.label("Stereo Width");
                                 ui.add(widgets::ParamSlider::for_param(
-                                    &params.mid_side_enc_stereo_width,
+                                    &params.mid_side.encode_stereo_width,
                                     setter,
                                 ));
                             }
@@ -735,8 +686,8 @@ pub fn goniometer_plugin_process(
 
 /// Linear panning from Hack Audio Book
 pub fn panning_plugin_process(buffer: &mut Buffer, params: &Arc<PluginParams>) -> ProcessStatus {
-    let pan_value = params.pan.value();
-    let panning_mode = params.panning_mode.value();
+    let pan_value = params.panning.pan.value();
+    let panning_mode = params.panning.mode.value();
     let pan_transform = (pan_value / 200.0) + 0.5;
 
     for channel_samples in buffer.iter_samples() {
@@ -1089,7 +1040,7 @@ pub fn mid_side_encode_plugin_process(
     params: &Arc<PluginParams>,
 ) -> ProcessStatus {
     let num_samples = buffer.samples();
-    let stereo_width = params.mid_side_enc_stereo_width.value();
+    let stereo_width = params.mid_side.encode_stereo_width.value();
     let output = buffer.as_slice();
 
     for sample_idx in 0..num_samples {
