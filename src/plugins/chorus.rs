@@ -1,6 +1,5 @@
 use nih_plug::prelude::*;
 
-
 pub struct Chorus {
     pub(crate) buffer_idx: usize,
     pub(crate) buffer: Vec<f32>,
@@ -10,8 +9,9 @@ pub struct Chorus {
 
 impl Chorus {
     pub fn initialize_lfos(&mut self, voice_count: usize) {
-       for voice in 0..voice_count {
-            self.lfos[voice as usize] = (voice + 1) as f32 / voice_count as f32 * std::f32::consts::PI;
+        for voice in 0..voice_count {
+            self.lfos[voice as usize] =
+                (voice + 1) as f32 / voice_count as f32 * std::f32::consts::PI;
         }
     }
 }
@@ -51,73 +51,65 @@ pub struct ChorusParams {
 impl Default for ChorusParams {
     fn default() -> Self {
         Self {
-        time: FloatParam::new(
-            "Chorus Time",
-            15.0,
-            FloatRange::Linear {
-                min: 1.0,
-                max: 250.0,
-            },
-    
-        )
-        .with_smoother(SmoothingStyle::Linear(50.0))
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-        .with_unit(" ms"),
+            time: FloatParam::new(
+                "Chorus Time",
+                15.0,
+                FloatRange::Linear {
+                    min: 1.0,
+                    max: 250.0,
+                },
+            )
+            .with_smoother(SmoothingStyle::Linear(50.0))
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_unit(" ms"),
 
-        voice_count: IntParam::new(
-            "Chorus Voice Count",
-            1,
-            IntRange::Linear {
-                min: 1,
-                max: 8,
-            },
-        ),
+            voice_count: IntParam::new(
+                "Chorus Voice Count",
+                1,
+                IntRange::Linear { min: 1, max: 8 },
+            ),
 
-        rate: FloatParam::new(
-            "Chorus Rate",
-            0.5,
-            FloatRange::Skewed{
-                min: 0.1,
-                max: 16.0,
-                factor: FloatRange::skew_factor(-2.0),
-            },
-    
-        )
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-        .with_unit(" Hz"),
+            rate: FloatParam::new(
+                "Chorus Rate",
+                0.5,
+                FloatRange::Skewed {
+                    min: 0.1,
+                    max: 16.0,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_unit(" Hz"),
 
-        depth: FloatParam::new(
-            "Chorus Depth",
-            0.7,
-            FloatRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        )
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-        .with_smoother(SmoothingStyle::Linear(50.0)),
+            depth: FloatParam::new(
+                "Chorus Depth",
+                0.7,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_smoother(SmoothingStyle::Linear(50.0)),
 
-        out_mix_wet: FloatParam::new(
-            "Chorus Out Mix Wet",
-            -6.0,
-            FloatRange::Linear {
-                min: -100.0,
-                max: 12.0,
-            },
-        )
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-        .with_unit(" dB"),
+            out_mix_wet: FloatParam::new(
+                "Chorus Out Mix Wet",
+                -6.0,
+                FloatRange::Linear {
+                    min: -100.0,
+                    max: 12.0,
+                },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_unit(" dB"),
 
-        out_mix_dry: FloatParam::new(
-            "Chorus Out Mix Dry",
-            -6.0,
-            FloatRange::Linear {
-                min: -100.0,
-                max: 12.0,
-            },
-        )
-        .with_value_to_string(formatters::v2s_f32_rounded(2))
-        .with_unit(" dB"),
-       }
+            out_mix_dry: FloatParam::new(
+                "Chorus Out Mix Dry",
+                -6.0,
+                FloatRange::Linear {
+                    min: -100.0,
+                    max: 12.0,
+                },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_unit(" dB"),
+        }
     }
 }

@@ -17,7 +17,6 @@ impl Default for DelayBuffer {
     }
 }
 
-
 #[derive(Params)]
 pub struct DelayParams {
     // TODO: Make all of the delay params FloatParam
@@ -42,55 +41,20 @@ pub struct DelayParams {
 impl Default for DelayParams {
     fn default() -> Self {
         Self {
-            feedback: IntParam::new(
-                "Delay Feedback",
-                -5,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
+            feedback: IntParam::new("Delay Feedback", -5, IntRange::Linear { min: -120, max: 6 })
+                .with_unit(" dB"),
 
-            time: IntParam::new(
-                "Delay Time",
-                300,
-                IntRange::Linear {
-                    min: 50,
-                    max: 1000,
-                },
-            )
-            .with_unit(" ms"),
-        
-            mix_in: IntParam::new(
-                "Delay Mix In",
-                0,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
+            time: IntParam::new("Delay Time", 300, IntRange::Linear { min: 50, max: 1000 })
+                .with_unit(" ms"),
 
-            wet_out: IntParam::new(
-                "Delay Wet Out",
-                -6,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
+            mix_in: IntParam::new("Delay Mix In", 0, IntRange::Linear { min: -120, max: 6 })
+                .with_unit(" dB"),
 
-            dry_out: IntParam::new(
-                "Delay Dry Out",
-                0,
-                IntRange::Linear {
-                    min: -120,
-                    max: 6,
-                },
-            )
-            .with_unit(" dB"),
+            wet_out: IntParam::new("Delay Wet Out", -6, IntRange::Linear { min: -120, max: 6 })
+                .with_unit(" dB"),
+
+            dry_out: IntParam::new("Delay Dry Out", 0, IntRange::Linear { min: -120, max: 6 })
+                .with_unit(" dB"),
         }
     }
 }

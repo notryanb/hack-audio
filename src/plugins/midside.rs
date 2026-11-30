@@ -4,7 +4,6 @@ use nih_plug::prelude::*;
 pub struct MidSideParams {
     #[id = "mid-side-encoding-stereo-width"]
     pub encode_stereo_width: FloatParam,
-    
 }
 
 impl Default for MidSideParams {

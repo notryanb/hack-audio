@@ -10,14 +10,12 @@ use nih_plug_egui::{
 use std::sync::{Arc, Mutex};
 use triple_buffer::TripleBuffer;
 
-
 mod plugins;
 use plugins::chorus::{Chorus, ChorusParams};
 use plugins::delay::{DelayBuffer, DelayParams};
 use plugins::distortion::{DistortionMode, DistortionParams};
-use plugins::midside::{MidSideParams};
+use plugins::midside::MidSideParams;
 use plugins::panning::{PanningMode, PanningParams};
-
 
 #[derive(Clone, Enum, PartialEq)]
 pub enum Fx {
@@ -115,14 +113,13 @@ pub struct PluginParams {
 
     #[nested(group = "Distortion")]
     pub distortion: DistortionParams,
-    
+
     #[nested(group = "Delay")]
     pub delay: DelayParams,
 
     #[nested(group = "Chorus")]
     pub chorus: ChorusParams,
 }
-
 
 impl Default for HackAudio {
     fn default() -> Self {
@@ -335,7 +332,10 @@ impl Plugin for HackAudio {
                                 });
 
                                 ui.label("Pan");
-                                ui.add(widgets::ParamSlider::for_param(&params.panning.pan, setter));
+                                ui.add(widgets::ParamSlider::for_param(
+                                    &params.panning.pan,
+                                    setter,
+                                ));
                             }
                             Fx::MidSideEncode => {
                                 ui.label("MidSideEncode");
@@ -354,10 +354,7 @@ impl Plugin for HackAudio {
                                 ui.label("Delay");
 
                                 ui.label("Delay Time (ms)");
-                                ui.add(widgets::ParamSlider::for_param(
-                                    &params.delay.time,
-                                    setter,
-                                ));
+                                ui.add(widgets::ParamSlider::for_param(&params.delay.time, setter));
 
                                 ui.label("Feedback (dB)");
                                 ui.add(widgets::ParamSlider::for_param(
@@ -391,7 +388,7 @@ impl Plugin for HackAudio {
                                     &params.chorus.time,
                                     setter,
                                 ));
-                                
+
                                 ui.label("Chorus Voice Count");
                                 ui.add(widgets::ParamSlider::for_param(
                                     &params.chorus.voice_count,
@@ -654,8 +651,12 @@ impl Plugin for HackAudio {
                 goniometer_plugin_process(buffer, &self.params, &mut self.goniometer_input)
             }
             Fx::Distortion => distortion_plugin_process(buffer, &self.params),
-            Fx::Delay => delay_plugin_process(sample_rate, buffer, &self.params, &mut self.delay_buffer),
-            Fx::Chorus => chorus_plugin_process(sample_rate, buffer, &self.params, &mut self.chorus),
+            Fx::Delay => {
+                delay_plugin_process(sample_rate, buffer, &self.params, &mut self.delay_buffer)
+            }
+            Fx::Chorus => {
+                chorus_plugin_process(sample_rate, buffer, &self.params, &mut self.chorus)
+            }
         }
     }
 }
@@ -720,7 +721,7 @@ pub fn panning_plugin_process(buffer: &mut Buffer, params: &Arc<PluginParams>) -
 
 pub fn chorus_plugin_process(
     sample_rate: f32,
-    buffer: &mut Buffer, 
+    buffer: &mut Buffer,
     params: &Arc<PluginParams>,
     chorus: &mut Chorus,
 ) -> ProcessStatus {
@@ -741,7 +742,6 @@ pub fn chorus_plugin_process(
     let buffer_capacity = chorus.buffer.len();
     let num_samples = buffer.samples();
     let output = buffer.as_slice();
-
 
     for sample_idx in 0..num_samples {
         let depth = params.chorus.depth.smoothed.next();
@@ -773,7 +773,8 @@ pub fn chorus_plugin_process(
                 chorus.lfos[voice_idx] -= std::f32::consts::TAU;
             }
 
-            let delay = (0.5 + 0.49 * chorus.lfos[voice_idx].sin()) * (voice_idx + 1) as f32 * spread;
+            let delay =
+                (0.5 + 0.49 * chorus.lfos[voice_idx].sin()) * (voice_idx + 1) as f32 * spread;
             let delay_int = delay as usize;
             let frac = delay - delay_int as f32;
 
@@ -782,7 +783,7 @@ pub fn chorus_plugin_process(
 
             out += wet_mix * (chorus.buffer[idx0] * (1.0 - frac) + chorus.buffer[idx1] * frac);
         }
-        
+
         chorus.buffer_idx = (write_idx + 1) % buffer_capacity;
         // Mono output
         output[0][sample_idx] = out;
@@ -794,7 +795,7 @@ pub fn chorus_plugin_process(
 
 pub fn delay_plugin_process(
     sample_rate: f32,
-    buffer: &mut Buffer, 
+    buffer: &mut Buffer,
     params: &Arc<PluginParams>,
     delay: &mut DelayBuffer,
 ) -> ProcessStatus {
@@ -819,11 +820,13 @@ pub fn delay_plugin_process(
         let delay_l = delay.left_buffer[read_idx];
         let delay_r = delay.right_buffer[read_idx];
 
-        delay.left_buffer[write_idx] = (((dry_l * mix_in) + (delay_l * feedback)).max(-4.0)).min(4.0);
-        delay.right_buffer[write_idx] = (((dry_r * mix_in) + (delay_r * feedback)).max(-4.0)).min(4.0);
+        delay.left_buffer[write_idx] =
+            (((dry_l * mix_in) + (delay_l * feedback)).max(-4.0)).min(4.0);
+        delay.right_buffer[write_idx] =
+            (((dry_r * mix_in) + (delay_r * feedback)).max(-4.0)).min(4.0);
 
-        output[0][sample_idx] = dry_l * dry_out + delay_l * wet_out; 
-        output[1][sample_idx] = dry_r * dry_out + delay_r * wet_out; 
+        output[0][sample_idx] = dry_l * dry_out + delay_l * wet_out;
+        output[1][sample_idx] = dry_r * dry_out + delay_r * wet_out;
     }
 
     delay.current_index = (delay.current_index + num_samples) % buffer_len;
