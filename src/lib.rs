@@ -1,5 +1,4 @@
 use nih_plug::prelude::*;
-use nih_plug::util::db_to_gain;
 use nih_plug_egui::{
     EguiState, create_egui_editor, egui,
     egui::emath,
@@ -13,7 +12,7 @@ use triple_buffer::TripleBuffer;
 mod plugins;
 use plugins::HackPlugin;
 use plugins::chorus::{Chorus, ChorusParams};
-use plugins::delay::{DelayBuffer, DelayParams};
+use plugins::delay::{Delay, DelayParams};
 use plugins::distortion::{DistortionMode, DistortionParams};
 use plugins::midside::MidSideParams;
 use plugins::panning::{PanningMode, PanningParams};
@@ -92,7 +91,7 @@ pub struct HackAudio {
     host_sample_rate: f32,
     goniometer_input: triple_buffer::Input<OutputBuffer>,
     goniometer_output: Arc<Mutex<triple_buffer::Output<OutputBuffer>>>,
-    delay_buffer: DelayBuffer,
+    delay: Delay,
     chorus: Chorus,
 }
 
@@ -129,7 +128,7 @@ impl Default for HackAudio {
             params: Arc::new(PluginParams::default()),
             goniometer_input: goniometer_input,
             goniometer_output: Arc::new(Mutex::new(goniometer_output)),
-            delay_buffer: DelayBuffer::default(),
+            delay: Delay::default(),
             chorus: Chorus::default(),
             host_sample_rate: 44100.0,
             ui_state: UiState {},
@@ -631,6 +630,8 @@ impl Plugin for HackAudio {
 
         self.chorus
             .initialize(&self.params.chorus, self.host_sample_rate);
+        self.delay
+            .initialize(&self.params.delay, self.host_sample_rate);
 
         true
     }
@@ -642,7 +643,6 @@ impl Plugin for HackAudio {
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         let selected_fx = self.params.selected_fx.value();
-        let sample_rate = self.host_sample_rate;
 
         match selected_fx {
             Fx::Panning => panning_plugin_process(buffer, &self.params),
@@ -652,9 +652,7 @@ impl Plugin for HackAudio {
                 goniometer_plugin_process(buffer, &self.params, &mut self.goniometer_input)
             }
             Fx::Distortion => distortion_plugin_process(buffer, &self.params),
-            Fx::Delay => {
-                delay_plugin_process(sample_rate, buffer, &self.params, &mut self.delay_buffer)
-            }
+            Fx::Delay => self.delay.process(buffer, &self.params.delay),
             Fx::Chorus => self.chorus.process(buffer, &self.params.chorus), // { chorus_plugin_process(sample_rate, buffer, &self.params, &mut self.chorus) }
         }
     }
@@ -714,47 +712,6 @@ pub fn panning_plugin_process(buffer: &mut Buffer, params: &Arc<PluginParams>) -
             }
         }
     }
-
-    ProcessStatus::Normal
-}
-
-pub fn delay_plugin_process(
-    sample_rate: f32,
-    buffer: &mut Buffer,
-    params: &Arc<PluginParams>,
-    delay: &mut DelayBuffer,
-) -> ProcessStatus {
-    let feedback = db_to_gain(params.delay.feedback.value() as f32);
-    let mix_in = db_to_gain(params.delay.mix_in.value() as f32);
-    let wet_out = db_to_gain(params.delay.wet_out.value() as f32);
-    let dry_out = db_to_gain(params.delay.dry_out.value() as f32);
-
-    let delay_time_ms = params.delay.time.value();
-    let delay_samples = (sample_rate * (delay_time_ms as f32 / 1000.0)) as usize;
-    let buffer_len = delay.left_buffer.len();
-    let num_samples = buffer.samples();
-    let output = buffer.as_slice();
-
-    for sample_idx in 0..num_samples {
-        let write_idx = (delay.current_index + sample_idx) % buffer_len;
-        let read_idx = (write_idx + buffer_len - delay_samples) % buffer_len;
-
-        let dry_l = output[0][sample_idx];
-        let dry_r = output[1][sample_idx];
-
-        let delay_l = delay.left_buffer[read_idx];
-        let delay_r = delay.right_buffer[read_idx];
-
-        delay.left_buffer[write_idx] =
-            (((dry_l * mix_in) + (delay_l * feedback)).max(-4.0)).min(4.0);
-        delay.right_buffer[write_idx] =
-            (((dry_r * mix_in) + (delay_r * feedback)).max(-4.0)).min(4.0);
-
-        output[0][sample_idx] = dry_l * dry_out + delay_l * wet_out;
-        output[1][sample_idx] = dry_r * dry_out + delay_r * wet_out;
-    }
-
-    delay.current_index = (delay.current_index + num_samples) % buffer_len;
 
     ProcessStatus::Normal
 }

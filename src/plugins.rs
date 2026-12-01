@@ -11,7 +11,7 @@ pub trait HackPlugin {
 
     fn initialize(&mut self, _params: &Self::Params, _sample_rate: f32) {}
 
-    fn reset(&mut self) {}
+    // fn reset(&mut self) {}
 
     fn process(&mut self, buffer: &mut Buffer, params: &Self::Params) -> ProcessStatus;
 }

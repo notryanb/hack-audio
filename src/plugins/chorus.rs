@@ -42,7 +42,7 @@ impl HackPlugin for Chorus {
         self.initialize_lfos(voice_count);
     }
 
-    fn reset(&mut self) {}
+    // fn reset(&mut self) {}
 
     fn process(&mut self, buffer: &mut Buffer, params: &ChorusParams) -> ProcessStatus {
         let voice_count = params.voice_count.value() as usize;
